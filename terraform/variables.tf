@@ -10,6 +10,12 @@ variable "ai_service_account" {
   default     = "model-server"
 }
 
+variable "api_wait_duration" {
+  description = "How long to wait after turning on APIs. Use 300s if Terraform turns them on for the first time in a new project."
+  type        = string
+  default     = "60s"
+}
+
 variable "binauthz_allowlist_patterns" {
   description = "Image patterns exempt from attestation, for example trusted vendor registries. Keep this list short."
   type        = list(string)

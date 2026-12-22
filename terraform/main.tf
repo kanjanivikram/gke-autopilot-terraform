@@ -30,9 +30,9 @@ resource "google_project_service" "required" {
   disable_on_destroy = false
 }
 
-# A new project needs a moment before its APIs answer.
+# APIs that were just turned on can refuse calls for a few minutes.
 resource "time_sleep" "apis" {
-  create_duration = "90s"
+  create_duration = var.api_wait_duration
 
   depends_on = [google_project_service.required]
 }
