@@ -17,16 +17,16 @@ Threat categories follow the OWASP Top 10 for LLM Applications and Google's Secu
 
 | Threat | Control | Where |
 |---|---|---|
-| Model theft from storage | Bucket with public access prevention, uniform access, CMEK (HSM), read-only access for one identity | `ai.tf`, `kms.tf` |
-| Model or image tampering (supply chain) | Binary Authorization requires a CI-signed attestation; image signed with an HSM key; object versioning on weights | `binauthz.tf`, `ai.tf` |
-| Credential theft | Workload Identity Federation for GKE; no service account keys exist | `ai.tf` |
+| Model theft from storage | Bucket with public access prevention, uniform access, CMEK (HSM), read-only access for one identity | `ai-workload`, `kms` |
+| Model or image tampering (supply chain) | Binary Authorization requires a CI-signed attestation; image signed with an HSM key; object versioning on weights | `binary-authorization`, `ai-workload` |
+| Credential theft | Workload Identity Federation for GKE; no service account keys exist | `ai-workload` |
 | Data exfiltration from the Pod | Default-deny NetworkPolicies; egress limited to DNS, the metadata server and HTTPS; private nodes; VPC Service Controls (with the landing zone) | `networkpolicy.yaml` |
 | Container breakout | Pod Security `restricted`, non-root UID, all capabilities dropped, no privilege escalation, RuntimeDefault seccomp | `namespace.yaml`, `deployment.yaml` |
 | Sensitive data in logs | vLLM `--disable-log-requests`; Data Access audit logs record callers without storing prompt text | `deployment.yaml` |
 | Unauthorized callers | ClusterIP Service only; ingress allowed only from namespaces labelled `ai-access=true` | `service.yaml`, `networkpolicy.yaml` |
 | Model denial of service | GPU and memory requests per Pod; `--max-model-len` caps context size | `deployment.yaml` |
-| Vulnerable dependencies | Container scanning, GKE vulnerability scanning, release channel upgrades in maintenance windows | `main.tf` |
-| Secrets in etcd | Application-layer Secrets encryption with CMEK; Secret Manager add-on | `main.tf`, `kms.tf` |
+| Vulnerable dependencies | Container scanning, GKE vulnerability scanning, release channel upgrades in maintenance windows | `gke-autopilot` |
+| Secrets in etcd | Application-layer Secrets encryption with CMEK; Secret Manager add-on | `gke-autopilot`, `kms` |
 
 ## Recommended additions for production
 

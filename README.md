@@ -56,38 +56,128 @@ See [`docs/ai-security.md`](docs/ai-security.md) for the full threat model. In s
 | Compromised container escalates | Non-root, all capabilities dropped, no privilege escalation, RuntimeDefault seccomp, Pod Security `restricted` |
 | Unpatched images | Container scanning and GKE vulnerability scanning; release channel for node patching |
 
-## Usage
+## What's in this repo
+
+| Folder | What it holds |
+|---|---|
+| `terraform/` | All the Terraform. The files at this level wire the modules into one platform |
+| `terraform/modules/network` | VPC, subnet with Pod and Service ranges, Cloud Router, Cloud NAT |
+| `terraform/modules/kms` | Key ring and three keys: Kubernetes Secrets, model storage, image signing |
+| `terraform/modules/gke-autopilot` | The private Autopilot cluster and its security settings |
+| `terraform/modules/binary-authorization` | Attestor and policy that check for signed images |
+| `terraform/modules/ai-workload` | Model bucket and Workload Identity access for the model server |
+| `terraform/environments/sandbox` | **What you deploy.** A small set of settings that calls the platform |
+| `workloads/ai-inference` | Kubernetes manifests for the model server (vLLM and Gemma on an L4 GPU) |
+| `workloads/smoke-test` | A tiny Pod that tests DNS through the network policies, no GPU needed |
+| `docs/` | Diagram and AI threat model |
+
+## Deploy it
+
+You need a Google Cloud project with billing on, the `gcloud` CLI, `kubectl`, and Terraform 1.9 or later. Your account needs Owner on the project, or these roles: Kubernetes Engine Admin, Compute Network Admin, Cloud KMS Admin, Storage Admin, Binary Authorization Policy Editor and Attestor Admin, Container Analysis Notes Editor, Service Usage Admin and Project IAM Admin.
+
+[Cloud Shell](https://shell.cloud.google.com) works too, but Terraform isn't preinstalled there. [Install it](https://developer.hashicorp.com/terraform/install) first.
+
+**1. Get the code and sign in**
+
+```bash
+git clone https://github.com/kanjanivikram/gke-autopilot-terraform
+cd gke-autopilot-terraform/terraform/environments/sandbox
+gcloud auth application-default login   # skip this in Cloud Shell
+gcloud config set project YOUR_PROJECT_ID
+gcloud services enable aiplatform.googleapis.com binaryauthorization.googleapis.com \
+  cloudkms.googleapis.com cloudresourcemanager.googleapis.com compute.googleapis.com \
+  container.googleapis.com containeranalysis.googleapis.com containerscanning.googleapis.com \
+  secretmanager.googleapis.com serviceusage.googleapis.com storage.googleapis.com
+```
+
+Terraform turns these on too, but doing it now matters in a new project: some APIs refuse calls for up to 5 minutes after you enable them.
+
+**2. Write your settings**
+
+```bash
+cat > terraform.tfvars <<EOF
+project_id = "$(gcloud config get-value project)"
+my_ip_cidr = "$(curl -4 -s https://ifconfig.me)/32"
+EOF
+```
+
+`my_ip_cidr` is the only address that can reach the cluster's control plane. If your IP changes, update it and apply again.
+
+**3. Deploy**
+
+```bash
+terraform init
+terraform plan
+terraform apply
+```
+
+The cluster takes about 8 minutes. The rest takes about 2.
+
+**4. Test it**
+
+```bash
+$(terraform output -raw get_credentials_command)
+cd ../../../workloads
+kubectl apply -f ai-inference/namespace.yaml -f ai-inference/networkpolicy.yaml -f smoke-test/dns-test.yaml
+kubectl wait -n ai-inference --for=jsonpath='{.status.phase}'=Succeeded pod/dns-test --timeout=10m
+kubectl logs -n ai-inference dns-test
+```
+
+The first node takes 2 to 3 minutes to start. If `kubectl logs` says `No agent available`, wait a minute and run it again.
+
+IP addresses for `storage.googleapis.com` in the output mean the cluster can pull images through Cloud NAT and the network policies let DNS through.
+
+**5. Delete everything**
+
+```bash
+cd ../terraform/environments/sandbox
+terraform destroy
+```
+
+This takes about 6 minutes. Google Cloud keeps destroyed key versions for 30 days before it erases them, and empty key rings stay listed for good. Each deployment uses a new key ring name, so you can deploy again right away.
+
+> The cluster costs $0.10 an hour before GKE's monthly free credit. HSM keys, running Pods and GPUs cost extra. Set `kms_protection_level = "SOFTWARE"` for a cheaper test, and destroy the sandbox when you finish.
+
+### Make a production environment
+
+```bash
+cp -r terraform/environments/sandbox terraform/environments/production
+```
+
+Then, in the new folder:
+
+- set `deletion_protection = true` in `main.tf`
+- set `binauthz_enforcement_mode = "ENFORCED_BLOCK_AND_AUDIT_LOG"` once the dry-run logs are clean
+- rename `backend.tf.example` to `backend.tf` and point it at your state bucket
+
+### Use it from your own Terraform
 
 ```hcl
-module "gke" {
-  source = "github.com/kanjanivikram/gke-autopilot-terraform"
+module "platform" {
+  source = "github.com/kanjanivikram/gke-autopilot-terraform//terraform"
 
   project_id = "my-ai-project"
-  region     = "us-central1"
 
   master_authorized_networks = [
     { cidr_block = "203.0.113.10/32", display_name = "my-workstation" },
   ]
-
-  kms_protection_level      = "HSM"
-  binauthz_enforcement_mode = "DRYRUN_AUDIT_LOG_ONLY"
-  grant_vertex_ai_user      = true
 }
 ```
 
+You can also call one module on its own, for example `//terraform/modules/network`.
+
 ### Deploy the model server
 
-```bash
-cd examples/basic
-cp terraform.tfvars.example terraform.tfvars   # set your project and IP
-terraform init && terraform apply
-$(terraform output -raw get_credentials_command)
+This part needs an NVIDIA L4 GPU quota in your region, and model weights you're licensed to use (for example Gemma 2 2B IT). The Terraform and the smoke test above have been deployed to a real project; the GPU workload has not been tested end to end yet.
 
-# Upload model weights you're licensed to use (for example Gemma 2 2B IT)
+From `terraform/environments/sandbox`:
+
+```bash
 gcloud storage cp -r ./gemma-2-2b-it gs://$(terraform output -raw model_bucket)/
 
-cd ../../workloads/ai-inference
-sed -i "s/MODEL_BUCKET/$(terraform -chdir=../../examples/basic output -raw model_bucket)/" deployment.yaml
+BUCKET=$(terraform output -raw model_bucket)
+cd ../../../workloads/ai-inference
+sed -i "s/MODEL_BUCKET/$BUCKET/" deployment.yaml
 kubectl apply -k .
 ```
 
@@ -110,11 +200,9 @@ gcloud beta container binauthz attestations sign-and-create \
   --keyversion="$(terraform output -raw image_signing_key)/cryptoKeyVersions/1"
 ```
 
-When the audit logs show no unexpected images, set `binauthz_enforcement_mode = "ENFORCED_BLOCK_AND_AUDIT_LOG"`.
-
-> Autopilot bills per Pod resource request, and L4 GPUs cost money while they run. Delete the workload and run `terraform destroy` when you finish testing.
-
 ## Inputs
+
+Inputs of the platform in `terraform/`. The sandbox sets the ones it needs.
 
 | Name | Description | Default |
 |---|---|---|
@@ -133,6 +221,8 @@ When the audit logs show no unexpected images, set `binauthz_enforcement_mode = 
 | `maintenance_start_time` / `maintenance_end_time` / `maintenance_recurrence` | Change window | weekends 05:00–11:00 UTC |
 | `ai_namespace` / `ai_service_account` | Model server identity | `ai-inference` / `model-server` |
 | `grant_vertex_ai_user` | Let the model server call Vertex AI | `false` |
+| `api_wait_duration` | Pause after turning on APIs | `60s` |
+| `labels` | Extra labels for the cluster and bucket | `{}` |
 | `deletion_protection` | Block destroy; also keeps the model bucket | `true` |
 
 ## Outputs
