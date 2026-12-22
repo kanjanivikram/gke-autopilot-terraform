@@ -37,6 +37,17 @@ module "gke" {
       display_name = "my-workstation"
     },
   ]
+
+  # Regulated-industry settings. Start Binary Authorization in dry-run, review
+  # the audit logs, then switch to ENFORCED_BLOCK_AND_AUDIT_LOG.
+  kms_protection_level      = "HSM"
+  binauthz_enforcement_mode = "DRYRUN_AUDIT_LOG_ONLY"
+  grant_vertex_ai_user      = true
+}
+
+output "model_bucket" {
+  description = "Upload model weights here, then set MODEL_BUCKET in workloads/ai-inference/deployment.yaml."
+  value       = module.gke.model_bucket
 }
 
 output "get_credentials_command" {

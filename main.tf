@@ -2,8 +2,22 @@
 # APIs
 # ---------------------------------------------------------------------------
 
+data "google_project" "this" {
+  project_id = var.project_id
+}
+
 resource "google_project_service" "required" {
-  for_each = toset(["compute.googleapis.com", "container.googleapis.com"])
+  for_each = toset([
+    "aiplatform.googleapis.com",
+    "binaryauthorization.googleapis.com",
+    "cloudkms.googleapis.com",
+    "compute.googleapis.com",
+    "container.googleapis.com",
+    "containeranalysis.googleapis.com",
+    "containerscanning.googleapis.com",
+    "secretmanager.googleapis.com",
+    "storage.googleapis.com",
+  ])
 
   project            = var.project_id
   service            = each.key
@@ -105,9 +119,50 @@ resource "google_container_cluster" "main" {
     channel = var.release_channel
   }
 
+  # Kubernetes Secrets encrypted at the application layer with your HSM key.
+  database_encryption {
+    state    = "ENCRYPTED"
+    key_name = google_kms_crypto_key.gke_secrets.id
+  }
+
+  # Only images that satisfy the Binary Authorization policy can run.
   binary_authorization {
     evaluation_mode = "PROJECT_SINGLETON_POLICY_ENFORCE"
   }
 
-  depends_on = [google_compute_router_nat.main]
+  # Workload configuration audit and OS / language-package vulnerability scanning.
+  security_posture_config {
+    mode               = var.security_posture_mode
+    vulnerability_mode = var.vulnerability_mode
+  }
+
+  # Mount Secret Manager secrets into Pods instead of storing them in Kubernetes.
+  secret_manager_config {
+    enabled = true
+  }
+
+  monitoring_config {
+    managed_prometheus {
+      enabled = true
+    }
+  }
+
+  # Upgrades only happen inside an approved change window.
+  maintenance_policy {
+    recurring_window {
+      start_time = var.maintenance_start_time
+      end_time   = var.maintenance_end_time
+      recurrence = var.maintenance_recurrence
+    }
+  }
+
+  resource_labels = {
+    managed_by = "terraform"
+    data_class = "restricted"
+  }
+
+  depends_on = [
+    google_compute_router_nat.main,
+    google_kms_crypto_key_iam_member.gke_secrets,
+  ]
 }
