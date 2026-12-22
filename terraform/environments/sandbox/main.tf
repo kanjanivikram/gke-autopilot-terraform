@@ -27,6 +27,6 @@ module "platform" {
   # Start Binary Authorization in dry-run, review the audit logs, then switch
   # to ENFORCED_BLOCK_AND_AUDIT_LOG.
   binauthz_enforcement_mode = "DRYRUN_AUDIT_LOG_ONLY"
-  kms_protection_level      = "HSM"
+  kms_protection_level      = var.kms_protection_level
   grant_vertex_ai_user      = true
 }

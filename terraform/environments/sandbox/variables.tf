@@ -4,6 +4,12 @@ variable "cluster_name" {
   default     = "demo-autopilot"
 }
 
+variable "kms_protection_level" {
+  description = "HSM for real environments. SOFTWARE costs less and is fine for a quick test."
+  type        = string
+  default     = "HSM"
+}
+
 variable "my_ip_cidr" {
   description = "Your public IP as a /32, allowed to reach the control plane."
   type        = string

@@ -1,3 +1,6 @@
 # Copy to terraform.tfvars and fill in your own values. Never commit the real file.
 project_id = "my-sandbox-project"
 my_ip_cidr = "203.0.113.10/32"
+
+# Optional
+# kms_protection_level = "SOFTWARE" # cheaper keys for a quick test

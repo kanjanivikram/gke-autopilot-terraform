@@ -30,6 +30,13 @@ resource "google_project_service" "required" {
   disable_on_destroy = false
 }
 
+# A new project needs a moment before its APIs answer.
+resource "time_sleep" "apis" {
+  create_duration = "90s"
+
+  depends_on = [google_project_service.required]
+}
+
 module "network" {
   source = "./modules/network"
 
@@ -40,7 +47,7 @@ module "network" {
   pods_cidr     = var.pods_cidr
   services_cidr = var.services_cidr
 
-  depends_on = [google_project_service.required]
+  depends_on = [time_sleep.apis]
 }
 
 module "kms" {
@@ -53,7 +60,7 @@ module "kms" {
   protection_level = var.kms_protection_level
   rotation_period  = var.kms_rotation_period
 
-  depends_on = [google_project_service.required]
+  depends_on = [time_sleep.apis]
 }
 
 module "gke" {
@@ -92,7 +99,7 @@ module "binary_authorization" {
   enforcement_mode    = var.binauthz_enforcement_mode
   allowlist_patterns  = var.binauthz_allowlist_patterns
 
-  depends_on = [google_project_service.required]
+  depends_on = [time_sleep.apis]
 }
 
 module "ai_workload" {
