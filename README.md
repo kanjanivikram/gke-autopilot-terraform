@@ -6,23 +6,30 @@ A private, regional GKE Autopilot platform for running AI models in banking, ins
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  client["Allowed namespaces<br/>(label ai-access=true)"] -->|"8000/TCP<br/>NetworkPolicy"| ms
-  subgraph cluster["GKE Autopilot · private nodes · Dataplane V2"]
-    subgraph ns["ns ai-inference · Pod Security: restricted"]
-      ms["model-server<br/>vLLM + Gemma on NVIDIA L4<br/>non-root · caps dropped"]
-    end
-  end
-  ms -->|"Workload Identity<br/>(no keys)"| bucket[("Model bucket<br/>CMEK · no public access · versioned")]
-  ms -. optional .-> vertex["Vertex AI / Gemini"]
-  ci["CI pipeline"] -->|"sign attestation<br/>HSM key"| attestor["Binary Authorization<br/>attestor"]
-  attestor -->|"only signed images run"| cluster
-  kms["Cloud KMS (HSM)"] -. encrypts .-> secrets["Kubernetes Secrets"]
-  kms -. encrypts .-> bucket
-  cluster --> nat["Cloud NAT"] --> internet(("Internet"))
-  you["Your workstation<br/>(authorized network)"] --> cluster
-```
+![Platform architecture: private GKE Autopilot cluster in a dedicated VPC, hardened model server, CMEK storage, Binary Authorization and Cloud NAT](docs/images/gke-ai-platform-architecture.svg)
+
+**Administration**
+
+1. The platform team reaches the control plane from an authorized CIDR range only.
+
+**Inference request**
+
+2. A client in a namespace labelled `ai-access=true` calls the internal Service. Network policies drop every other caller.
+3. The Service forwards the request to the model server, which runs as non-root on an NVIDIA L4 GPU.
+4. The model server reads weights from a CMEK-encrypted bucket through Cloud Storage FUSE. Workload Identity supplies the credentials, so there is no key to leak.
+5. Optional: with `grant_vertex_ai_user = true`, the same identity can call Gemini on Vertex AI.
+
+**Software supply chain**
+
+6. Your CI pipeline builds and scans an image, then signs its digest with the `image-signer` HSM key.
+7. The signature is stored as an attestation for the Binary Authorization attestor.
+8. The cluster checks for that attestation before it runs an image. Dry-run mode only logs unsigned images; enforced mode blocks them.
+
+**Egress**
+
+9. Nodes have no public IPs. Outbound internet traffic leaves through Cloud NAT.
+
+Dashed boxes are optional or yours to provide.
 
 ## What it builds
 
