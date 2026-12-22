@@ -111,7 +111,7 @@ terraform plan
 terraform apply
 ```
 
-The cluster takes about 8 minutes. The rest takes about 2.
+This takes 5 to 10 minutes. Most of it is the cluster.
 
 **4. Test it**
 
