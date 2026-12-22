@@ -1,0 +1,14 @@
+# Internal only: no LoadBalancer, no Ingress. Reach it from allowed namespaces.
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-server
+  namespace: ai-inference
+spec:
+  type: ClusterIP
+  selector:
+    app: model-server
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

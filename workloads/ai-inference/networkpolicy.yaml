@@ -1,0 +1,75 @@
+# Default deny: nothing gets in or out unless a rule below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: ai-inference
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Only namespaces labelled ai-access=true (for example your API gateway) can call the model.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-model-clients
+  namespace: ai-inference
+spec:
+  podSelector:
+    matchLabels:
+      app: model-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              ai-access: "true"
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# Egress limited to DNS, the GKE metadata server (Workload Identity) and HTTPS
+# to Google APIs for Cloud Storage FUSE. Private nodes + Cloud NAT + VPC-SC
+# restrict where that HTTPS traffic can go.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-required-egress
+  namespace: ai-inference
+spec:
+  podSelector:
+    matchLabels:
+      app: model-server
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.252/32
+      ports:
+        - protocol: TCP
+          port: 988
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 80
+    - ports:
+        - protocol: TCP
+          port: 443

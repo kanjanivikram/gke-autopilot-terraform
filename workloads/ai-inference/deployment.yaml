@@ -1,0 +1,104 @@
+# Open model (Gemma) served with vLLM on an NVIDIA L4 GPU in GKE Autopilot.
+# - Weights are read-only from the CMEK-encrypted bucket via Cloud Storage FUSE.
+# - Runs as non-root with all Linux capabilities dropped.
+# - Prompts and completions are not written to logs (--disable-log-requests).
+# Before applying: replace MODEL_BUCKET, and pin the image by digest so Binary
+# Authorization can verify its attestation.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-server
+  namespace: ai-inference
+  labels:
+    app: model-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-server
+  template:
+    metadata:
+      labels:
+        app: model-server
+      annotations:
+        gke-gcsfuse/volumes: "true"
+    spec:
+      serviceAccountName: model-server
+      nodeSelector:
+        cloud.google.com/gke-accelerator: nvidia-l4
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.6.4
+          args:
+            - --model=/models/gemma-2-2b-it
+            - --served-model-name=gemma-2-2b-it
+            - --port=8000
+            - --max-model-len=4096
+            - --disable-log-requests
+          env:
+            - name: HOME
+              value: /tmp
+            - name: HF_HUB_OFFLINE
+              value: "1"
+            - name: VLLM_NO_USAGE_STATS
+              value: "1"
+            - name: DO_NOT_TRACK
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: "4"
+              memory: 16Gi
+              ephemeral-storage: 10Gi
+              nvidia.com/gpu: "1"
+            limits:
+              nvidia.com/gpu: "1"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 180
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: dshm
+              mountPath: /dev/shm
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: models
+          csi:
+            driver: gcsfuse.csi.storage.gke.io
+            readOnly: true
+            volumeAttributes:
+              bucketName: MODEL_BUCKET
+              mountOptions: implicit-dirs
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 8Gi
