@@ -1,36 +1,6 @@
-variable "ai_namespace" {
-  description = "Kubernetes namespace of the AI model server."
-  type        = string
-  default     = "ai-inference"
-}
-
-variable "ai_service_account" {
-  description = "Kubernetes service account of the AI model server (granted access through Workload Identity)."
-  type        = string
-  default     = "model-server"
-}
-
-variable "binauthz_allowlist_patterns" {
-  description = "Image patterns exempt from attestation, for example trusted vendor registries. Keep this list short."
-  type        = list(string)
-  default     = []
-}
-
-variable "binauthz_enforcement_mode" {
-  description = "DRYRUN_AUDIT_LOG_ONLY logs unsigned images; ENFORCED_BLOCK_AND_AUDIT_LOG blocks them."
-  type        = string
-  default     = "DRYRUN_AUDIT_LOG_ONLY"
-
-  validation {
-    condition     = contains(["DRYRUN_AUDIT_LOG_ONLY", "ENFORCED_BLOCK_AND_AUDIT_LOG"], var.binauthz_enforcement_mode)
-    error_message = "Use DRYRUN_AUDIT_LOG_ONLY or ENFORCED_BLOCK_AND_AUDIT_LOG."
-  }
-}
-
 variable "cluster_name" {
   description = "Name of the GKE Autopilot cluster."
   type        = string
-  default     = "autopilot-main"
 }
 
 variable "deletion_protection" {
@@ -45,27 +15,10 @@ variable "enable_private_endpoint" {
   default     = false
 }
 
-variable "grant_vertex_ai_user" {
-  description = "Let the model server's Kubernetes service account call Vertex AI (for example Gemini) through Workload Identity."
-  type        = bool
-  default     = false
-}
-
-variable "kms_protection_level" {
-  description = "Protection level for customer-managed keys: HSM (FIPS 140-2 Level 3) or SOFTWARE."
-  type        = string
-  default     = "HSM"
-
-  validation {
-    condition     = contains(["HSM", "SOFTWARE"], var.kms_protection_level)
-    error_message = "kms_protection_level must be HSM or SOFTWARE."
-  }
-}
-
-variable "kms_rotation_period" {
-  description = "Automatic rotation period for symmetric keys, in seconds with an s suffix."
-  type        = string
-  default     = "7776000s"
+variable "labels" {
+  description = "Labels for the cluster."
+  type        = map(string)
+  default     = {}
 }
 
 variable "maintenance_end_time" {
@@ -101,27 +54,24 @@ variable "master_ipv4_cidr_block" {
   default     = "172.16.0.0/28"
 }
 
-variable "network_name" {
-  description = "Name of the VPC network created for the cluster."
+variable "network_id" {
+  description = "VPC network ID."
   type        = string
-  default     = "gke-vpc"
 }
 
-variable "pods_cidr" {
-  description = "Secondary range for Pod IPs."
+variable "pods_range_name" {
+  description = "Name of the subnet's secondary range for Pods."
   type        = string
-  default     = "10.20.0.0/16"
 }
 
 variable "project_id" {
-  description = "Project to create the network and cluster in."
+  description = "Project to create the cluster in."
   type        = string
 }
 
 variable "region" {
-  description = "Region for the subnet and the regional Autopilot cluster."
+  description = "Region of the cluster."
   type        = string
-  default     = "us-central1"
 }
 
 variable "release_channel" {
@@ -135,6 +85,11 @@ variable "release_channel" {
   }
 }
 
+variable "secrets_kms_key_id" {
+  description = "Cloud KMS key that encrypts Kubernetes Secrets."
+  type        = string
+}
+
 variable "security_posture_mode" {
   description = "GKE security posture: BASIC or ENTERPRISE."
   type        = string
@@ -146,16 +101,14 @@ variable "security_posture_mode" {
   }
 }
 
-variable "services_cidr" {
-  description = "Secondary range for Service IPs."
+variable "services_range_name" {
+  description = "Name of the subnet's secondary range for Services."
   type        = string
-  default     = "10.30.0.0/20"
 }
 
-variable "subnet_cidr" {
-  description = "Primary range for the node subnet."
+variable "subnet_id" {
+  description = "Node subnet ID."
   type        = string
-  default     = "10.10.0.0/20"
 }
 
 variable "vulnerability_mode" {

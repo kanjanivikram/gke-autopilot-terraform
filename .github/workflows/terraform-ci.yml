@@ -19,16 +19,13 @@ jobs:
       - name: terraform fmt
         run: terraform fmt -check -recursive
 
-      - name: terraform validate (module)
+      - name: terraform validate (platform, every module, every environment)
         run: |
-          terraform init -backend=false
-          terraform validate
-
-      - name: terraform validate (example)
-        working-directory: examples/basic
-        run: |
-          terraform init -backend=false
-          terraform validate
+          for dir in terraform terraform/modules/* terraform/environments/*; do
+            echo "== $dir"
+            terraform -chdir="$dir" init -backend=false -input=false > /dev/null
+            terraform -chdir="$dir" validate
+          done
 
       - uses: terraform-linters/setup-tflint@v4
 

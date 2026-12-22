@@ -1,0 +1,9 @@
+# Optional: keep state in a bucket instead of on your machine, so a team can
+# share it. Create the bucket first, rename this file to backend.tf, then run
+# "terraform init -migrate-state".
+terraform {
+  backend "gcs" {
+    bucket = "my-terraform-state-bucket"
+    prefix = "gke-autopilot/sandbox"
+  }
+}

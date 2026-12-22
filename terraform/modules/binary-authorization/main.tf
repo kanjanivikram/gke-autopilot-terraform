@@ -5,24 +5,22 @@
 
 resource "google_container_analysis_note" "attestor" {
   project = var.project_id
-  name    = "${var.cluster_name}-build-verified"
+  name    = "${var.name_prefix}-build-verified"
 
   attestation_authority {
     hint {
       human_readable_name = "Images built and scanned by trusted CI"
     }
   }
-
-  depends_on = [google_project_service.required]
 }
 
 data "google_kms_crypto_key_version" "image_signer" {
-  crypto_key = google_kms_crypto_key.image_signer.id
+  crypto_key = var.image_signer_key_id
 }
 
 resource "google_binary_authorization_attestor" "build" {
   project = var.project_id
-  name    = "${var.cluster_name}-build-verified"
+  name    = "${var.name_prefix}-build-verified"
 
   attestation_authority_note {
     note_reference = google_container_analysis_note.attestor.name
@@ -43,7 +41,7 @@ resource "google_binary_authorization_policy" "main" {
   global_policy_evaluation_mode = "ENABLE"
 
   dynamic "admission_whitelist_patterns" {
-    for_each = var.binauthz_allowlist_patterns
+    for_each = var.allowlist_patterns
     content {
       name_pattern = admission_whitelist_patterns.value
     }
@@ -51,7 +49,7 @@ resource "google_binary_authorization_policy" "main" {
 
   default_admission_rule {
     evaluation_mode         = "REQUIRE_ATTESTATION"
-    enforcement_mode        = var.binauthz_enforcement_mode
+    enforcement_mode        = var.enforcement_mode
     require_attestations_by = [google_binary_authorization_attestor.build.name]
   }
 }

@@ -7,31 +7,26 @@
 # ---------------------------------------------------------------------------
 
 locals {
-  wi_principal = "principal://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${var.project_id}.svc.id.goog/subject/ns/${var.ai_namespace}/sa/${var.ai_service_account}"
+  wi_principal = "principal://iam.googleapis.com/projects/${var.project_number}/locations/global/workloadIdentityPools/${var.workload_identity_pool}/subject/ns/${var.namespace}/sa/${var.service_account}"
 }
 
 resource "google_storage_bucket" "models" {
   project                     = var.project_id
-  name                        = "${var.project_id}-${var.cluster_name}-models"
+  name                        = "${var.project_id}-${var.name_prefix}-models"
   location                    = upper(var.region)
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
-  force_destroy               = !var.deletion_protection
+  force_destroy               = var.force_destroy
 
   versioning {
     enabled = true
   }
 
   encryption {
-    default_kms_key_name = google_kms_crypto_key.model_storage.id
+    default_kms_key_name = var.kms_key_id
   }
 
-  labels = {
-    managed_by = "terraform"
-    data_class = "restricted"
-  }
-
-  depends_on = [google_kms_crypto_key_iam_member.model_storage]
+  labels = var.labels
 }
 
 # Model server can read weights, nothing else.
