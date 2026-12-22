@@ -56,11 +56,8 @@ resource "google_container_cluster" "main" {
     enabled = true
   }
 
-  monitoring_config {
-    managed_prometheus {
-      enabled = true
-    }
-  }
+  # No monitoring_config: Autopilot always runs system monitoring and managed
+  # Prometheus, and rejects a partial block.
 
   # Upgrades only happen inside an approved change window.
   maintenance_policy {
