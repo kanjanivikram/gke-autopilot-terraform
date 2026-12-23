@@ -16,20 +16,21 @@ failed=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; failed=1; }
 
-# A Pod that follows the restricted Pod Security rules and idles.
-# usage: pod NAMESPACE NAME LABEL [agnhost args]
+# A Pod that follows the restricted Pod Security rules and runs a web server.
+# usage: pod NAMESPACE NAME PORT
 pod() {
   kubectl apply -f - > /dev/null <<YAML
 apiVersion: v1
 kind: Pod
-metadata: {name: $2, namespace: $1, labels: {app: $3}}
+metadata: {name: $2, namespace: $1, labels: {app: $2}}
 spec:
   automountServiceAccountToken: false
   securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: main
       image: $agnhost
-      args: [${4:-pause}]
+      args: [netexec, --http-port=$3, --udp-port=-1]
+      ports: [{name: http, containerPort: $3}]
       securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
 YAML
 }
@@ -66,9 +67,9 @@ kubectl apply -f workloads/ai-inference/namespace.yaml -f workloads/ai-inference
 for n in gateway-team other-team; do kubectl create namespace $n; done
 kubectl label namespace gateway-team ai-access=true
 
-pod $ns model-server model-server "netexec, --http-port=8000"
-pod gateway-team client client
-pod other-team client client
+pod $ns model-server 8000
+pod gateway-team client 8080
+pod other-team client 8080
 for n in $ns gateway-team other-team; do kubectl wait -n $n --for=condition=Ready pod --all --timeout=180s; done
 
 echo "== The API server accepts every manifest"
@@ -86,10 +87,14 @@ allowed "a namespace labelled ai-access=true" gateway-team client model-server.$
 blocked "any other namespace" other-team client model-server.$ns:8000
 
 echo "== What a hijacked model server can reach"
+# "control" shows that the target answers, so a block means the rule works.
+neighbour="$(kubectl get pod -n gateway-team client -o jsonpath='{.status.podIP}'):8080"
 allowed "control: a normal Pod reaches the internet" other-team client 1.1.1.1:443
 blocked "the internet" $ns model-server 1.1.1.1:443
+allowed "control: a normal Pod reaches the Kubernetes API" other-team client kubernetes.default.svc:443
 blocked "the Kubernetes API" $ns model-server kubernetes.default.svc:443
-blocked "other teams' Pods" $ns model-server "$(kubectl get pod -n gateway-team client -o jsonpath='{.status.podIP}'):8080"
+allowed "control: a normal Pod reaches other teams' Pods" other-team client "$neighbour"
+blocked "other teams' Pods" $ns model-server "$neighbour"
 if kubectl exec -n $ns model-server -- nslookup kubernetes.default.svc.cluster.local > /dev/null 2>&1; then pass "DNS still works"; else fail "DNS still works"; fi
 
 echo "== What the namespace refuses"

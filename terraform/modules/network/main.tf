@@ -2,10 +2,9 @@
 # Cloud NAT for anything that has to come from the internet.
 
 locals {
-  # restricted.googleapis.com only serves APIs that VPC Service Controls can
-  # protect, and it can't be reached from outside Google's network.
-  restricted_vip_range = "199.36.153.4/30"
-  restricted_vip_ips   = ["199.36.153.4", "199.36.153.5", "199.36.153.6", "199.36.153.7"]
+  # restricted.googleapis.com, 199.36.153.4/30. It only serves APIs that VPC
+  # Service Controls can protect, and it can't be reached from the internet.
+  restricted_vip_ips = ["199.36.153.4", "199.36.153.5", "199.36.153.6", "199.36.153.7"]
 
   private_api_zones = var.private_google_apis ? {
     googleapis = { domain = "googleapis.com.", target = "restricted.googleapis.com." }
