@@ -29,4 +29,9 @@ module "platform" {
   binauthz_enforcement_mode = "DRYRUN_AUDIT_LOG_ONLY"
   kms_protection_level      = var.kms_protection_level
   grant_vertex_ai_user      = true
+
+  # Optional layers. Each one stays off until you set it in terraform.tfvars.
+  security_alert_email    = var.security_alert_email
+  image_pipeline          = var.image_pipeline
+  enable_prompt_screening = var.enable_prompt_screening
 }

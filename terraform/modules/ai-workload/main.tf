@@ -11,6 +11,8 @@ locals {
 }
 
 resource "google_storage_bucket" "models" {
+  #checkov:skip=CKV_GCP_62:Cloud Audit Logs record access. The landing zone turns on reads and writes, security-alerts turns on writes
+
   project                     = var.project_id
   name                        = "${var.project_id}-${var.name_prefix}-models"
   location                    = upper(var.region)

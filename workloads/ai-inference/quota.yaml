@@ -1,0 +1,11 @@
+# Caps the GPU bill, and keeps anyone from giving the model a public address.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: ai-inference
+  namespace: ai-inference
+spec:
+  hard:
+    requests.nvidia.com/gpu: "2"
+    services.loadbalancers: "0"
+    services.nodeports: "0"

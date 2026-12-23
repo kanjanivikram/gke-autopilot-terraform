@@ -9,6 +9,12 @@ variable "deletion_protection" {
   default     = true
 }
 
+variable "enable_dns_endpoint" {
+  description = "Also expose the control plane on its DNS name. Access is decided by IAM, not by IP address."
+  type        = bool
+  default     = false
+}
+
 variable "enable_private_endpoint" {
   description = "Expose the control plane only on its private IP. Needs a bastion, VPN or Cloud Shell in the VPC to run kubectl."
   type        = bool
@@ -59,6 +65,12 @@ variable "network_id" {
   type        = string
 }
 
+variable "node_disk_kms_key_id" {
+  description = "Cloud KMS key for node boot disks. Null uses Google's own encryption."
+  type        = string
+  default     = null
+}
+
 variable "pods_range_name" {
   description = "Name of the subnet's secondary range for Pods."
   type        = string
@@ -67,6 +79,17 @@ variable "pods_range_name" {
 variable "project_id" {
   description = "Project to create the cluster in."
   type        = string
+}
+
+variable "rbac_security_group" {
+  description = "Google Group that holds your RBAC groups. It must be named gke-security-groups@YOUR_DOMAIN. Null skips it."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.rbac_security_group == null || can(regex("^gke-security-groups@.+$", var.rbac_security_group))
+    error_message = "GKE only accepts a group named gke-security-groups@YOUR_DOMAIN."
+  }
 }
 
 variable "region" {
@@ -109,15 +132,4 @@ variable "services_range_name" {
 variable "subnet_id" {
   description = "Node subnet ID."
   type        = string
-}
-
-variable "vulnerability_mode" {
-  description = "Workload vulnerability scanning: VULNERABILITY_BASIC or VULNERABILITY_ENTERPRISE."
-  type        = string
-  default     = "VULNERABILITY_BASIC"
-
-  validation {
-    condition     = contains(["VULNERABILITY_BASIC", "VULNERABILITY_ENTERPRISE"], var.vulnerability_mode)
-    error_message = "vulnerability_mode must be VULNERABILITY_BASIC or VULNERABILITY_ENTERPRISE."
-  }
 }

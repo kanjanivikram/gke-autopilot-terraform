@@ -11,7 +11,12 @@ output "endpoint" {
 
 output "get_credentials_command" {
   description = "gcloud command to configure kubectl for this cluster."
-  value       = "gcloud container clusters get-credentials ${google_container_cluster.main.name} --region ${var.region} --project ${var.project_id}"
+  value       = "gcloud container clusters get-credentials ${google_container_cluster.main.name} --region ${var.region} --project ${var.project_id}${var.enable_dns_endpoint ? " --dns-endpoint" : ""}"
+}
+
+output "node_service_account" {
+  description = "Email of the nodes' service account. Give it Artifact Registry Reader on repositories it pulls from."
+  value       = google_service_account.nodes.email
 }
 
 output "workload_identity_pool" {

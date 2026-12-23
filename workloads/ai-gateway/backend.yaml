@@ -1,0 +1,33 @@
+# The load balancer checks /health, and waits up to 5 minutes for long answers.
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: model-server
+  namespace: ai-inference
+spec:
+  targetRef:
+    group: ""
+    kind: Service
+    name: model-server
+  default:
+    config:
+      type: HTTP
+      httpHealthCheck:
+        port: 8000
+        requestPath: /health
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: model-server
+  namespace: ai-inference
+spec:
+  targetRef:
+    group: ""
+    kind: Service
+    name: model-server
+  default:
+    timeoutSec: 300
+    logging:
+      enabled: true
+      sampleRate: 1000000
