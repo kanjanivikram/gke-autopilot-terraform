@@ -1,3 +1,15 @@
+variable "create_image_key" {
+  description = "Add a key for the Artifact Registry repository."
+  type        = bool
+  default     = false
+}
+
+variable "create_node_disk_key" {
+  description = "Add a key for node boot disks and let Compute Engine use it."
+  type        = bool
+  default     = false
+}
+
 variable "location" {
   description = "Location of the key ring. Must match the region of the cluster and bucket."
   type        = string

@@ -1,9 +1,9 @@
 # Open model (Gemma) served with vLLM on an NVIDIA L4 GPU in GKE Autopilot.
 # - Weights are read-only from the CMEK-encrypted bucket via Cloud Storage FUSE.
-# - Runs as non-root with all Linux capabilities dropped.
-# - Prompts and completions are not written to logs (--disable-log-requests).
-# Before applying: replace MODEL_BUCKET, and pin the image by digest so Binary
-# Authorization can verify its attestation.
+# - Runs as the image's own vllm user, with a read-only root filesystem and no
+#   Linux capabilities.
+# - Prompts and answers stay out of the logs (--no-enable-log-requests).
+# Before applying: replace MODEL_BUCKET.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,8 +11,17 @@ metadata:
   namespace: ai-inference
   labels:
     app: model-server
+  annotations:
+    checkov.io/skip1: CKV_K8S_40=UID 2000 is the vllm user that ships in the image
 spec:
   replicas: 1
+  # One GPU at a time: stop the old Pod before starting the new one. The
+  # production overlay keeps serving during updates instead.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: model-server
@@ -24,24 +33,28 @@ spec:
         gke-gcsfuse/volumes: "true"
     spec:
       serviceAccountName: model-server
+      # The model server never talks to the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
       nodeSelector:
         cloud.google.com/gke-accelerator: nvidia-l4
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        fsGroup: 1000
+        runAsUser: 2000
+        runAsGroup: 2000
+        fsGroup: 2000
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.6.4
+          image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
           args:
             - --model=/models/gemma-2-2b-it
             - --served-model-name=gemma-2-2b-it
             - --port=8000
             - --max-model-len=4096
-            - --disable-log-requests
+            - --no-enable-log-requests
           env:
             - name: HOME
               value: /tmp
@@ -61,21 +74,31 @@ spec:
               ephemeral-storage: 10Gi
               nvidia.com/gpu: "1"
             limits:
+              cpu: "4"
+              memory: 16Gi
+              ephemeral-storage: 10Gi
               nvidia.com/gpu: "1"
+          # Loading weights takes minutes. The other probes wait for this one,
+          # so a slow start (up to 15 minutes) isn't mistaken for a crash.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90
           readinessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 60
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 180
             periodSeconds: 20
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL

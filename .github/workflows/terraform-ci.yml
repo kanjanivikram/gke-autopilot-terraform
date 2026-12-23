@@ -8,16 +8,24 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   terraform:
+    name: Format, validate and lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
 
       - name: terraform fmt
-        run: terraform fmt -check -recursive
+        run: terraform fmt -check -recursive -diff
 
       - name: terraform validate (platform, every module, every environment)
         run: |
@@ -27,34 +35,94 @@ jobs:
             terraform -chdir="$dir" validate
           done
 
-      - uses: terraform-linters/setup-tflint@v4
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
 
-      - name: tflint
+      - name: tflint (Terraform and Google Cloud rules)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           tflint --init
-          tflint --recursive
+          tflint --recursive --config "$PWD/.tflint.hcl"
+
+  test:
+    name: Unit tests (no cloud account needed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+
+      - name: terraform test
+        run: |
+          failed=0
+          for tests in terraform/tests terraform/modules/*/tests; do
+            dir="$(dirname "$tests")"
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false > /dev/null
+            terraform -chdir="$dir" test || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      # Weakens one control at a time and checks that a test fails.
+      - name: Test the tests
+        run: scripts/sabotage-tests.sh
 
   kubernetes:
+    name: Attack tests on a real Kubernetes cluster
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: kubeconform (Kubernetes schema validation)
-        run: |
-          docker run --rm -v "$PWD:/w" ghcr.io/yannh/kubeconform:latest \
-            -strict -summary -ignore-missing-schemas \
-            -skip Kustomization \
-            /w/workloads
+      - name: Every pinned image exists
+        run: scripts/check-images.sh
+
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          config: scripts/kind.yaml
+          cluster_name: kind
+
+      - name: Try to break the workload rules
+        run: scripts/cluster-tests.sh
 
   security-scan:
+    name: Security scan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: checkov (Terraform and Kubernetes security scan)
-        uses: bridgecrewio/checkov-action@v12
+      # The overlay holds patches, which only make sense once they're applied.
+      - name: Render the production overlay
+        run: mkdir rendered && kubectl kustomize workloads/overlays/production > rendered/production.yaml
+
+      # Fails the build on any finding. Every exception is written next to the
+      # resource, with the reason, as a checkov:skip comment or annotation.
+      - name: checkov
+        uses: bridgecrewio/checkov-action@e6dcf77fb15653b65b78419c571f77580f2471d1 # v12.3152.0
         with:
           directory: .
-          framework: terraform,kubernetes
+          framework: terraform,kubernetes,github_actions
+          skip_path: workloads/overlays
           quiet: true
-          soft_fail: true
+          output_format: cli,sarif
+          output_file_path: console,results.sarif
+
+      - name: Show findings in the Security tab
+        if: success() || failure()
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results.sarif
+          category: checkov

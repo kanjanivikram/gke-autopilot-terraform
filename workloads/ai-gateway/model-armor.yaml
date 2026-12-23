@@ -1,0 +1,32 @@
+# Sends each prompt and each answer to Model Armor before it goes on. If Model
+# Armor can't answer, the request fails: failOpen is false on purpose.
+# Replace REGION and MODEL_ARMOR_TEMPLATE (terraform output model_armor_template).
+apiVersion: networking.gke.io/v1
+kind: GCPTrafficExtension
+metadata:
+  name: model-armor
+  namespace: ai-inference
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+  extensionChains:
+    - name: screen-everything
+      matchCondition:
+        celExpressions:
+          - celMatcher: request.path.startsWith("/")
+      extensions:
+        - name: model-armor
+          googleAPIServiceName: modelarmor.REGION.rep.googleapis.com
+          supportedEvents:
+            - RequestHeaders
+            - RequestBody
+            - RequestTrailers
+            - ResponseHeaders
+            - ResponseBody
+            - ResponseTrailers
+          timeout: 1s
+          failOpen: false
+          metadata:
+            model_armor_settings: '[{"model": "default", "user_prompt_template_id": "MODEL_ARMOR_TEMPLATE", "model_response_template_id": "MODEL_ARMOR_TEMPLATE"}]'

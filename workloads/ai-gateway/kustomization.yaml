@@ -1,0 +1,11 @@
+# Optional: an internal HTTPS gateway that sends every prompt and answer through
+# Model Armor. Needs enable_prompt_screening = true in Terraform. The README in
+# this folder has the steps and the limits.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gateway.yaml
+  - httproute.yaml
+  - backend.yaml
+  - model-armor.yaml
+  - networkpolicy.yaml

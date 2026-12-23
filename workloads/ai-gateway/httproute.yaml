@@ -1,0 +1,26 @@
+# Only the two endpoints that Model Armor can screen. vLLM has others, such as
+# /v1/responses, /tokenize and /metrics, and they stay out of reach.
+# Replace GATEWAY_HOSTNAME, for example with ai.internal.example.com.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: model-server
+  namespace: ai-inference
+spec:
+  parentRefs:
+    - name: ai-gateway
+  hostnames:
+    - GATEWAY_HOSTNAME
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /v1/chat/completions
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/completions
+          method: POST
+      backendRefs:
+        - name: model-server
+          port: 8000

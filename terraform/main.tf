@@ -1,5 +1,6 @@
 # Wires the modules into one platform: network, keys, cluster, image signing
-# and the AI workload's identity and storage.
+# and the AI workload's identity and storage. Three more layers at the end stay
+# off until you set their variable.
 
 locals {
   labels = merge({
@@ -13,7 +14,7 @@ data "google_project" "this" {
 }
 
 resource "google_project_service" "required" {
-  for_each = toset([
+  for_each = toset(concat([
     "aiplatform.googleapis.com",
     "binaryauthorization.googleapis.com",
     "cloudkms.googleapis.com",
@@ -21,9 +22,15 @@ resource "google_project_service" "required" {
     "container.googleapis.com",
     "containeranalysis.googleapis.com",
     "containerscanning.googleapis.com",
+    "dns.googleapis.com",
+    "iam.googleapis.com",
     "secretmanager.googleapis.com",
     "storage.googleapis.com",
-  ])
+    ],
+    var.image_pipeline == null ? [] : ["artifactregistry.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com"],
+    var.enable_prompt_screening ? ["modelarmor.googleapis.com", "networkservices.googleapis.com"] : [],
+    var.security_alert_email == null ? [] : ["logging.googleapis.com", "monitoring.googleapis.com"],
+  ))
 
   project            = var.project_id
   service            = each.key
@@ -47,6 +54,10 @@ module "network" {
   pods_cidr     = var.pods_cidr
   services_cidr = var.services_cidr
 
+  private_google_apis = var.private_google_apis
+  enable_cloud_nat    = var.enable_cloud_nat
+  proxy_only_cidr     = var.enable_prompt_screening ? var.proxy_only_cidr : null
+
   depends_on = [time_sleep.apis]
 }
 
@@ -59,6 +70,9 @@ module "kms" {
   name_prefix      = var.cluster_name
   protection_level = var.kms_protection_level
   rotation_period  = var.kms_rotation_period
+
+  create_node_disk_key = var.encrypt_node_disks
+  create_image_key     = var.image_pipeline != null
 
   depends_on = [time_sleep.apis]
 }
@@ -77,16 +91,18 @@ module "gke" {
   master_authorized_networks = var.master_authorized_networks
   master_ipv4_cidr_block     = var.master_ipv4_cidr_block
   enable_private_endpoint    = var.enable_private_endpoint
+  enable_dns_endpoint        = var.enable_dns_endpoint
+  node_disk_kms_key_id       = module.kms.node_disk_key_id
+  rbac_security_group        = var.rbac_security_group
   release_channel            = var.release_channel
   security_posture_mode      = var.security_posture_mode
-  vulnerability_mode         = var.vulnerability_mode
   maintenance_start_time     = var.maintenance_start_time
   maintenance_end_time       = var.maintenance_end_time
   maintenance_recurrence     = var.maintenance_recurrence
   deletion_protection        = var.deletion_protection
   labels                     = local.labels
 
-  # Nodes pull images through Cloud NAT, so the whole network comes first.
+  # Nodes need DNS and Cloud NAT to pull images, so the whole network comes first.
   depends_on = [module.network]
 }
 
@@ -116,4 +132,57 @@ module "ai_workload" {
   grant_vertex_ai_user   = var.grant_vertex_ai_user
   force_destroy          = !var.deletion_protection
   labels                 = local.labels
+}
+
+# ---------------------------------------------------------------------------
+# Optional layers
+# ---------------------------------------------------------------------------
+
+module "image_pipeline" {
+  source = "./modules/image-pipeline"
+  count  = var.image_pipeline == null ? 0 : 1
+
+  project_id           = var.project_id
+  region               = var.region
+  name_prefix          = var.cluster_name
+  github               = var.image_pipeline
+  kms_key_id           = module.kms.image_key_id
+  image_signer_key_id  = module.kms.image_signer_key_id
+  attestor_name        = module.binary_authorization.attestor_name
+  note_id              = module.binary_authorization.note_id
+  node_service_account = module.gke.node_service_account
+  labels               = local.labels
+}
+
+module "prompt_screening" {
+  source = "./modules/prompt-screening"
+  count  = var.enable_prompt_screening ? 1 : 0
+
+  project_id     = var.project_id
+  project_number = data.google_project.this.number
+  region         = var.region
+  name_prefix    = var.cluster_name
+  labels         = local.labels
+
+  depends_on = [time_sleep.apis]
+}
+
+module "security_alerts" {
+  source = "./modules/security-alerts"
+  count  = var.security_alert_email == null ? 0 : 1
+
+  project_id   = var.project_id
+  cluster_name = var.cluster_name
+  email        = var.security_alert_email
+  model_bucket = module.ai_workload.model_bucket
+  labels       = local.labels
+
+  depends_on = [time_sleep.apis]
+}
+
+check "nodes_can_pull_images" {
+  assert {
+    condition     = var.enable_cloud_nat || var.image_pipeline != null
+    error_message = "Without Cloud NAT, nodes can only pull from Google's registries. Set image_pipeline so you have a private registry to pull from."
+  }
 }

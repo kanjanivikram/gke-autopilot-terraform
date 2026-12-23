@@ -45,8 +45,32 @@ variable "deletion_protection" {
   default     = true
 }
 
+variable "enable_cloud_nat" {
+  description = "Give nodes and Pods a way out to the internet. Turn it off once every image comes from your own registry."
+  type        = bool
+  default     = true
+}
+
+variable "enable_dns_endpoint" {
+  description = "Also expose the control plane on its DNS name, with IAM deciding who gets in. Useful for pipelines without a fixed IP address."
+  type        = bool
+  default     = false
+}
+
 variable "enable_private_endpoint" {
   description = "Expose the control plane only on its private IP. Needs a bastion, VPN or Cloud Shell in the VPC to run kubectl."
+  type        = bool
+  default     = false
+}
+
+variable "enable_prompt_screening" {
+  description = "Add a Model Armor template and the subnet and permissions that the gateway in workloads/ai-gateway needs."
+  type        = bool
+  default     = false
+}
+
+variable "encrypt_node_disks" {
+  description = "Encrypt node boot disks with your own key."
   type        = bool
   default     = false
 }
@@ -55,6 +79,17 @@ variable "grant_vertex_ai_user" {
   description = "Let the model server's Kubernetes service account call Vertex AI (for example Gemini) through Workload Identity."
   type        = bool
   default     = false
+}
+
+variable "image_pipeline" {
+  description = "Add a private registry that one GitHub repository can fill with scanned and signed images, without keys. IDs are numeric: gh api repos/OWNER/REPO --jq '.id, .owner.id'. Null skips it."
+  type = object({
+    repository_id = string
+    owner_id      = string
+    branch        = optional(string, "main")
+    environment   = optional(string, "images")
+  })
+  default = null
 }
 
 variable "kms_protection_level" {
@@ -125,9 +160,27 @@ variable "pods_cidr" {
   default     = "10.20.0.0/16"
 }
 
+variable "private_google_apis" {
+  description = "Resolve Google APIs to the restricted VIP inside the network. The model server's network policy depends on it."
+  type        = bool
+  default     = true
+}
+
 variable "project_id" {
   description = "Project to create the network and cluster in."
   type        = string
+}
+
+variable "proxy_only_cidr" {
+  description = "Range for the AI gateway's proxies, used when enable_prompt_screening is on. Keep it in sync with workloads/ai-gateway/networkpolicy.yaml."
+  type        = string
+  default     = "10.40.0.0/23"
+}
+
+variable "rbac_security_group" {
+  description = "Google Group for Kubernetes RBAC, named gke-security-groups@YOUR_DOMAIN. Null skips it."
+  type        = string
+  default     = null
 }
 
 variable "region" {
@@ -145,6 +198,12 @@ variable "release_channel" {
     condition     = contains(["RAPID", "REGULAR", "STABLE"], var.release_channel)
     error_message = "release_channel must be RAPID, REGULAR or STABLE."
   }
+}
+
+variable "security_alert_email" {
+  description = "Add security alerts and send them here. Null skips them."
+  type        = string
+  default     = null
 }
 
 variable "security_posture_mode" {
@@ -168,15 +227,4 @@ variable "subnet_cidr" {
   description = "Primary range for the node subnet."
   type        = string
   default     = "10.10.0.0/20"
-}
-
-variable "vulnerability_mode" {
-  description = "Workload vulnerability scanning: VULNERABILITY_BASIC or VULNERABILITY_ENTERPRISE."
-  type        = string
-  default     = "VULNERABILITY_BASIC"
-
-  validation {
-    condition     = contains(["VULNERABILITY_BASIC", "VULNERABILITY_ENTERPRISE"], var.vulnerability_mode)
-    error_message = "vulnerability_mode must be VULNERABILITY_BASIC or VULNERABILITY_ENTERPRISE."
-  }
 }

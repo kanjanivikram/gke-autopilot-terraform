@@ -1,0 +1,88 @@
+# Copy to .github/workflows/image.yml in your own private repository.
+# Brings one image into your registry: copy, wait for the vulnerability scan,
+# sign. Binary Authorization then lets the cluster run it.
+name: import-image
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Image with its digest, for example vllm/vllm-openai@sha256:...
+        required: true
+      name:
+        description: Name in your registry, for example vllm-openai
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Google Cloud only accepts this repository, on main, in this environment.
+    environment: images
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.PIPELINE_PROVIDER }}
+          service_account: ${{ vars.PIPELINE_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          project_id: ${{ vars.PROJECT_ID }}
+          install_components: beta
+
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      # One platform only: the scanner reports on that image, and the signature
+      # has to be on the digest that runs.
+      - name: Copy
+        id: copy
+        env:
+          SOURCE: ${{ inputs.source }}
+          NAME: ${{ inputs.name }}
+          REGISTRY: ${{ vars.REGISTRY }}
+        run: |
+          [[ "$SOURCE" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "::error::Give the source image with its digest."; exit 1; }
+          [[ "$NAME" =~ ^[a-z0-9._-]+$ ]] || { echo "::error::Use lowercase letters, digits, dots and hyphens in the name."; exit 1; }
+          gcloud auth configure-docker "${REGISTRY%%/*}" --quiet
+          digest="$(crane digest --platform linux/amd64 "$SOURCE")"
+          crane copy --platform linux/amd64 "$SOURCE" "$REGISTRY/$NAME:${digest:7:12}"
+          echo "image=$REGISTRY/$NAME@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the scan, stop on critical findings that have a fix
+        env:
+          IMAGE: ${{ steps.copy.outputs.image }}
+        run: |
+          for _ in $(seq 90); do
+            gcloud artifacts docker images describe "$IMAGE" --show-package-vulnerability --format=json > scan.json
+            status="$(jq -r '[.discovery_summary.discovery[]?.discovery.analysisStatus] | last // "PENDING"' scan.json)"
+            [[ $status == FINISHED_SUCCESS ]] && break
+            [[ $status == FINISHED_FAILED || $status == FINISHED_UNSUPPORTED ]] && break
+            sleep 20
+          done
+          [[ $status == FINISHED_SUCCESS ]] || { echo "::error::No scan result (status: $status), so the image stays unsigned."; exit 1; }
+          jq -r '.package_vulnerability_summary.vulnerabilities.CRITICAL[]? | select(.vulnerability.fixAvailable) | .noteName' scan.json | sort -u > critical.txt
+          if [[ -s critical.txt ]]; then
+            cat critical.txt
+            echo "::error::Critical vulnerabilities with a fix. Use a newer image."
+            exit 1
+          fi
+
+      - name: Sign
+        env:
+          IMAGE: ${{ steps.copy.outputs.image }}
+          ATTESTOR: ${{ vars.ATTESTOR }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          SIGNING_KEY: ${{ vars.SIGNING_KEY }}
+        run: |
+          gcloud beta container binauthz attestations sign-and-create \
+            --artifact-url="$IMAGE" \
+            --attestor="$ATTESTOR" \
+            --attestor-project="$PROJECT_ID" \
+            --keyversion="$SIGNING_KEY/cryptoKeyVersions/1"
+          echo "Signed: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"

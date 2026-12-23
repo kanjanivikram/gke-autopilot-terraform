@@ -1,0 +1,16 @@
+# Install once with: pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: terraform fmt -check -recursive -diff
+        language: system
+        pass_filenames: false
+        files: \.(tf|hcl|tfvars)$
+      - id: checkov
+        name: checkov
+        entry: checkov -d . --framework terraform kubernetes github_actions --skip-path workloads/overlays --quiet --compact
+        language: system
+        pass_filenames: false
+        files: \.(tf|yml|yaml)$

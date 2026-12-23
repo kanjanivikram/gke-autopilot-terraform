@@ -4,3 +4,17 @@ my_ip_cidr = "203.0.113.10/32"
 
 # Optional
 # kms_protection_level = "SOFTWARE" # cheaper keys for a quick test
+
+# Optional layers. Uncomment the ones you want.
+
+# Security alerts
+# security_alert_email = "gcp-security@example.com"
+
+# Private registry with scanned and signed images
+# image_pipeline = {
+#   repository_id = "123456789" # gh api repos/OWNER/REPO --jq .id
+#   owner_id      = "987654321" # gh api repos/OWNER/REPO --jq .owner.id
+# }
+
+# Model Armor in front of the model server
+# enable_prompt_screening = true

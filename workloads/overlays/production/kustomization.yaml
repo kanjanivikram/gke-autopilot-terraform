@@ -1,0 +1,18 @@
+# Two replicas in different zones, updates without downtime, and the image from
+# your own registry. Needs quota for three L4 GPUs: one is extra during updates.
+# Before applying: replace IMAGE_REGISTRY with the registry from
+# "terraform output image_pipeline".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../ai-inference
+  - poddisruptionbudget.yaml
+images:
+  - name: vllm/vllm-openai
+    newName: IMAGE_REGISTRY/vllm-openai
+    # The linux/amd64 image inside the multi-platform one, as signed by the
+    # workflow in examples/github-actions.
+    digest: sha256:2bc6605febd23ee04e059289f098f85346c403fb43c674df16279ed1aeb7d9ff
+patches:
+  - path: high-availability.yaml
+  - path: gpu-quota.yaml

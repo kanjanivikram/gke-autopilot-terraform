@@ -1,0 +1,45 @@
+# Checks the network policies from inside: names resolve, Google APIs answer and
+# the internet doesn't. It carries the model server's label, so the same rules
+# apply. Needs no GPU.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: network-test
+  namespace: ai-inference
+  labels:
+    app: model-server
+  annotations:
+    checkov.io/skip1: CKV_K8S_8=Runs once and exits
+    checkov.io/skip2: CKV_K8S_9=Runs once and exits
+    checkov.io/skip3: CKV_K8S_15=The digest already fixes the image
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: network-test
+      image: busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+      command: ["sh", "-c"]
+      args:
+        - |
+          nslookup storage.googleapis.com || { echo "FAIL: DNS is blocked"; exit 1; }
+          nc -z -w 10 storage.googleapis.com 443 || { echo "FAIL: can't reach Google APIs"; exit 1; }
+          if nc -z -w 10 1.1.1.1 443; then echo "FAIL: reached the internet"; exit 1; fi
+          echo "PASS: Google APIs answer, the internet is blocked"
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 50m
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
