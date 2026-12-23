@@ -80,6 +80,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Every pinned image exists
+        run: scripts/check-images.sh
+
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           version: v0.33.0
