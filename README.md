@@ -58,12 +58,20 @@ All three are off by default. Each one turns on when you set its variable.
 
 ### What has been tested
 
-| Part | In CI, on every pull request | On real Google Cloud |
-|---|---|---|
-| Network, keys, cluster, Binary Authorization, model bucket | Validation, lint, scan, unit tests | Deployed, tested and destroyed in December 2026 with Google provider 7. The changes since then (node identity, private DNS, sign-in hardening, provider 8) haven't been deployed yet |
-| Network policies, Pod Security, quota | Attacked on a real Kubernetes cluster | An earlier version |
-| GPU model server | Accepted by a real Kubernetes API server | Not yet |
-| The three optional layers | Unit tests. A real API server with Google's CRDs accepts the gateway manifests | Not yet |
+Everything below except the GPU ran on Google Cloud in December 2026, inside a project of the [landing zone](https://github.com/kanjanivikram/gcp-landing-zone-terraform), and was destroyed afterwards. A small stand-in took the place of vLLM, with the same Pod settings.
+
+| Part | What happened on real Google Cloud |
+|---|---|
+| Network, keys, cluster | 84 resources, and a second plan showed no changes. Nodes ran as their own service account. Anonymous requests got 401, and a role for "everyone signed in" was refused |
+| Model server Pod | Read its weights from Cloud Storage with Workload Identity. Reached Google APIs, and not the internet |
+| Binary Authorization, enforced | An unsigned image was refused. A signed one ran from the private registry with Cloud NAT off |
+| Image pipeline | Pushed, scanned and signed as the pipeline's service account. A pushed tag couldn't be moved. Signing in from GitHub itself wasn't tested |
+| AI gateway | A normal question got an answer. A prompt injection, and an answer with an SSN and card number, got 403. The same answer as a stream got through |
+| Security alerts | All 10 fired when triggered on purpose |
+| Enforced VPC Service Controls | The platform kept working. A copy of data to a bucket outside the perimeter was blocked |
+| GPU, vLLM and a real model | Not yet |
+
+CI also attacks the network policies, Pod Security and quota on a throwaway Kubernetes cluster in every pull request.
 
 ## AI security in this repo
 
@@ -165,9 +173,18 @@ cd ../terraform/environments/sandbox
 terraform destroy
 ```
 
+If you set up the AI gateway, [delete it first](workloads/ai-gateway#take-it-down). Kubernetes made its load balancer, so Terraform doesn't know about it, and the network can't be deleted while it exists.
+
 This takes about 6 minutes. Google Cloud keeps destroyed key versions for 30 days before it erases them, and empty key rings stay listed for good. Each deployment uses a new key ring name, so you can deploy again right away.
 
 > The cluster costs $0.10 an hour before GKE's monthly free credit. HSM keys, running Pods and GPUs cost extra. Set `kms_protection_level = "SOFTWARE"` for a cheaper test, and destroy the sandbox when you finish.
+
+### If the deploy stops
+
+| Error | What to do |
+|---|---|
+| `inactiveBillingState` while the cluster is created | Billing was turned on a short while ago and Cloud DNS hasn't noticed. This took more than an hour once. Then run `terraform apply` again, which replaces the failed cluster |
+| `dial tcp ... connection refused` or `cannot assign requested address`, in Cloud Shell | Cloud Shell limits how many connections open at once. Run it again with `terraform apply -parallelism=4` |
 
 ### Make a production environment
 
@@ -305,7 +322,15 @@ GitHub Actions are pinned to commit SHAs, and Dependabot proposes updates every 
 
 Deploy this into a project from [gcp-landing-zone-terraform](https://github.com/kanjanivikram/gcp-landing-zone-terraform) to get org-wide audit logging, data residency and exfiltration controls around the cluster and Vertex AI. Create the project with its `workload_projects` input, or add an existing project number to `vpc_sc_project_numbers`.
 
-The two are built to fit. The landing zone stops Google Cloud from giving default service accounts any role, so the nodes here bring their own. Its perimeter protects the restricted Google APIs range, and that's the only range the model server can reach.
+Once the perimeter is enforced, API calls have to be billed to a project inside it. Cloud Shell bills them to its own project, and Terraform then fails with `vpcServiceControls`. Set this first:
+
+```bash
+export GOOGLE_CLOUD_QUOTA_PROJECT=YOUR_PROJECT_ID
+```
+
+If you use the image pipeline, add its service account to `vpc_sc_trusted_identities` in the landing zone. GitHub pushes from outside the perimeter.
+
+The two have been deployed together. The landing zone stops Google Cloud from giving default service accounts any role, so the nodes here bring their own. Its perimeter protects the restricted Google APIs range, and that's the only range the model server can reach.
 
 ## License
 

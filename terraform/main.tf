@@ -28,7 +28,7 @@ resource "google_project_service" "required" {
     "storage.googleapis.com",
     ],
     var.image_pipeline == null ? [] : ["artifactregistry.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com"],
-    var.enable_prompt_screening ? ["modelarmor.googleapis.com", "networkservices.googleapis.com"] : [],
+    var.enable_prompt_screening ? ["certificatemanager.googleapis.com", "modelarmor.googleapis.com", "networkservices.googleapis.com"] : [],
     var.security_alert_email == null ? [] : ["logging.googleapis.com", "monitoring.googleapis.com"],
   ))
 

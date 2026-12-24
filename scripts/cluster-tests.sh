@@ -82,6 +82,11 @@ for dir in ai-inference overlays/production ai-gateway; do
   fi
 done
 
+# Kubernetes accepts a route that matches on the HTTP method, and GKE refuses
+# it (GWCER104). The load balancer then never comes up.
+if kubectl kustomize workloads/ai-gateway | grep -qE '^ +method:'; then fail "the route uses only matches that GKE supports"
+else pass "the route uses only matches that GKE supports"; fi
+
 echo "== Who can reach the model"
 allowed "a namespace labelled ai-access=true" gateway-team client model-server.$ns:8000
 blocked "any other namespace" other-team client model-server.$ns:8000
