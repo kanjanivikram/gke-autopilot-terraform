@@ -8,6 +8,8 @@
 - Nodes ran as the Compute Engine default service account. They now have their own, with one role. This also fixes clusters in projects under the landing zone, where the default account has no roles and logging would fail.
 - A slow model load could be mistaken for a crash and restarted in a loop. A startup probe now allows 15 minutes.
 - The README promised vulnerability scanning in GKE, which Google shut down. Artifact Registry does it now.
+- The AI gateway's load balancer never came up. The route matched on the HTTP method, which Kubernetes accepts and GKE refuses. Found by deploying it.
+- Certificate Manager is turned on with `enable_prompt_screening`, so the certificate upload no longer fails right after you enable the API by hand.
 
 ### Added
 

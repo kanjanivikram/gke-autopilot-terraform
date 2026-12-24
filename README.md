@@ -165,9 +165,18 @@ cd ../terraform/environments/sandbox
 terraform destroy
 ```
 
+If you set up the AI gateway, [delete it first](workloads/ai-gateway#take-it-down). Kubernetes made its load balancer, so Terraform doesn't know about it, and the network can't be deleted while it exists.
+
 This takes about 6 minutes. Google Cloud keeps destroyed key versions for 30 days before it erases them, and empty key rings stay listed for good. Each deployment uses a new key ring name, so you can deploy again right away.
 
 > The cluster costs $0.10 an hour before GKE's monthly free credit. HSM keys, running Pods and GPUs cost extra. Set `kms_protection_level = "SOFTWARE"` for a cheaper test, and destroy the sandbox when you finish.
+
+### If the deploy stops
+
+| Error | What to do |
+|---|---|
+| `inactiveBillingState` while the cluster is created | Billing was turned on a short while ago and Cloud DNS hasn't noticed. This took over 30 minutes in our test. Then run `terraform apply` again, which replaces the failed cluster |
+| `dial tcp ... connection refused` or `cannot assign requested address`, in Cloud Shell | Cloud Shell limits how many connections open at once. Run it again with `terraform apply -parallelism=4` |
 
 ### Make a production environment
 
