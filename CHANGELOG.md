@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2026-12-24
+
+Everything except the GPU deployed to real Google Cloud, inside the landing zone, then attacked and destroyed.
 
 ### Fixed
 

@@ -2,7 +2,7 @@
 
 An internal HTTPS load balancer in front of the model server. It sends every prompt and every answer to Model Armor, which blocks prompt injection, jailbreaks, personal data, malicious links and harmful content.
 
-These manifests haven't been run on real Google Cloud yet. A Kubernetes API server with Google's own CRDs accepts them in CI. Try them in a sandbox first.
+Tested on Google Cloud in December 2026, with a small stand-in for the model.
 
 ## Set it up
 
