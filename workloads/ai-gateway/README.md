@@ -49,8 +49,9 @@ Do this before `terraform destroy`. The load balancer belongs to Kubernetes, and
 kubectl delete -k .
 gcloud certificate-manager certificates delete ai-gateway --location=us-central1
 
-# Wait until this prints nothing
+# Wait until both print nothing, about 5 minutes
 gcloud compute forwarding-rules list --filter="name~gkegw"
+gcloud compute network-endpoint-groups list
 ```
 
 ## Limits
