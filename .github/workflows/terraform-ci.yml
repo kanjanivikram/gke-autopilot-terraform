@@ -111,7 +111,7 @@ jobs:
       # Fails the build on any finding. Every exception is written next to the
       # resource, with the reason, as a checkov:skip comment or annotation.
       - name: checkov
-        uses: bridgecrewio/checkov-action@e6dcf77fb15653b65b78419c571f77580f2471d1 # v12.3152.0
+        uses: bridgecrewio/checkov-action@fdf85bc60e61da6ec67adebb33609976e3ad7c31 # v12.3156.0
         with:
           directory: .
           framework: terraform,kubernetes,github_actions
